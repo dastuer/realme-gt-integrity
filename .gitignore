@@ -1,0 +1,50 @@
+# ===== 敏感内容（绝不提交）=====
+# keybox 含私钥，绝不能公开
+keyboxes/
+*.xml.keybox
+keybox-*.xml
+
+# 设备分区备份
+*.img
+!*.img.md5
+persist_backup*
+devcfg_*
+km_*
+
+# 设备凭证
+*.p12
+*.jks
+*.keystore
+*.pem.key
+
+# ===== 构建产物 =====
+*.o
+*.ko
+*.a
+*.mod
+*.mod.c
+.*.cmd
+*.order
+*.symversions
+vmlinux
+vmlinux.o
+vmlinux.symvers
+.tmp_vmlinux*
+.tmp_System.map
+System.map
+Module.symvers
+kernel-src/
+vendor-src/
+toolchain/
+stock-modules/
+build-vanilla-ok/
+
+# ===== 日志 =====
+log_*.txt
+log_*.patch
+panic.enc.z
+
+# ===== 系统 =====
+.DS_Store
+__pycache__/
+*.pyc

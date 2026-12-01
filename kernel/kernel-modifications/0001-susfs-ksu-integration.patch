@@ -1,0 +1,173 @@
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index 8ac7146c6..130b28bcd 100755
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -234,3 +234,4 @@ source "drivers/nfc/oplus_nfc/Kconfig"
+ source "drivers/nfc/st21nfc-i2c/Kconfig"
+ source "drivers/nfc/st54-spi/Kconfig"
+ endmenu
++source "drivers/kernelsu/Kconfig"
+diff --git a/drivers/Makefile b/drivers/Makefile
+index aaef17cc6..1d26d367e 100755
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -186,3 +186,4 @@ obj-$(CONFIG_SIOX)		+= siox/
+ obj-$(CONFIG_GNSS)		+= gnss/
+ obj-$(CONFIG_INTERCONNECT)	+= interconnect/
+ obj-$(CONFIG_COUNTER)		+= counter/
++obj-$(CONFIG_KSU) += kernelsu/
+diff --git a/fs/Kconfig b/fs/Kconfig
+index 639b03d3f..8ee495df0 100644
+--- a/fs/Kconfig
++++ b/fs/Kconfig
+@@ -337,3 +337,66 @@ config FS_HPB
+ 	bool "Support HPB on Filesystem"
+ 	default n
+ endmenu
++
++menu "SUSFS (KernelSU addon)"
++config KSU_SUSFS
++	bool "Enable SUSFS"
++	depends on KSU
++	default y
++config KSU_SUSFS_SUS_PATH
++	bool "sus_path: hide paths"
++	depends on KSU_SUSFS
++	default y
++config KSU_SUSFS_SUS_MOUNT
++	bool "sus_mount: hide mounts"
++	depends on KSU_SUSFS
++	default y
++config KSU_SUSFS_SUS_OVERLAYFS
++	bool "sus_overlayfs"
++	depends on KSU_SUSFS_SUS_MOUNT
++	default y
++config KSU_SUSFS_SUS_KSTAT
++	bool "sus_kstat: spoof kstat"
++	depends on KSU_SUSFS
++	default y
++config KSU_SUSFS_TRY_UMOUNT
++	bool "try_umount"
++	depends on KSU_SUSFS
++	default y
++config KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT
++	bool "auto add sus ksu default mount"
++	depends on KSU_SUSFS_SUS_MOUNT
++	default y
++config KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT
++	bool "auto add sus bind mount"
++	depends on KSU_SUSFS_SUS_MOUNT
++	default y
++config KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT
++	bool "auto add try umount for bind mount"
++	depends on KSU_SUSFS_TRY_UMOUNT
++	default y
++config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
++	bool "hide ksu/susfs symbols in kallsyms"
++	depends on KSU_SUSFS
++	default y
++config KSU_SUSFS_SPOOF_UNAME
++	bool "spoof uname"
++	depends on KSU_SUSFS
++	default y
++config KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
++	bool "spoof cmdline/bootconfig"
++	depends on KSU_SUSFS
++	default y
++config KSU_SUSFS_OPEN_REDIRECT
++	bool "open redirect"
++	depends on KSU_SUSFS
++	default y
++config KSU_SUSFS_HAS_MAGIC_MOUNT
++	bool "has magic mount"
++	depends on KSU_SUSFS
++	default y
++config KSU_SUSFS_SUS_SU
++	bool "sus_su (deprecated, keep off for KSUN manual hook)"
++	depends on KSU_SUSFS
++	default n
++endmenu
+diff --git a/fs/Makefile b/fs/Makefile
+index 43092a8f8..31c70f432 100644
+--- a/fs/Makefile
++++ b/fs/Makefile
+@@ -17,6 +17,8 @@ obj-y :=	open.o read_write.o file_table.o super.o \
+ 		stack.o fs_struct.o statfs.o fs_pin.o nsfs.o \
+ 		fs_types.o fs_context.o fs_parser.o fsopen.o
+ 
++obj-$(CONFIG_KSU_SUSFS) += susfs.o
++
+ ifeq ($(CONFIG_BLOCK),y)
+ obj-y +=	buffer.o block_dev.o direct-io.o mpage.o
+ else
+diff --git a/fs/exec.c b/fs/exec.c
+index 23af771ef..32c8588f4 100644
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1933,11 +1933,39 @@ static int __do_execve_file(int fd, struct filename *filename,
+ 	return retval;
+ }
+ 
++/*
++ * KSU_SUSFS_SUS_SU: the "sus_su" variant of the su compatibility hook.
++ *
++ * NOTE: this is currently OFF (CONFIG_KSU_SUSFS_SUS_SU is not set) and
++ * fs/sus_su.c is not built. If it is ever enabled, the declaration below
++ * must be replaced by the real KernelSU-Next signature:
++ *
++ *   long ksu_handle_execveat_sucompat(const char __user **filename_user,
++ *                                     int orig_nr, struct pt_regs *regs);
++ *
++ * (feature/sucompat.h). The 5-argument form kept here is the old KSU API;
++ * calling it against the 3-argument implementation shifts every argument and
++ * ends in a NULL pt_regs dereference, exactly like the execve hook that used
++ * to live in SYSCALL_DEFINE3(execve) above. KSUN already handles execveat
++ * through hook/syscall_event_bridge.c (ksu_hook_execveat), so the cleanest
++ * fix when enabling SUS_SU is to delete this hook rather than adapt it.
++ */
++#ifdef CONFIG_KSU_SUSFS_SUS_SU
++extern bool susfs_is_sus_su_hooks_enabled __read_mostly;
++#endif
++
+ static int do_execveat_common(int fd, struct filename *filename,
+ 			      struct user_arg_ptr argv,
+ 			      struct user_arg_ptr envp,
+ 			      int flags)
+ {
++#ifdef CONFIG_KSU_SUSFS_SUS_SU
++	/*
++	 * Deliberately not calling ksu_handle_execveat_sucompat() here: see the
++	 * signature-mismatch note above. KSUN's own execveat handling
++	 * (hook/syscall_event_bridge.c) covers this path.
++	 */
++#endif
+ 	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
+ }
+ 
+@@ -2026,6 +2054,26 @@ void set_dumpable(struct mm_struct *mm, int value)
+ 	set_mask_bits(&mm->flags, MMF_DUMPABLE_MASK, value);
+ }
+ 
++/*
++ * KSU: no in-tree execve hook here.
++ *
++ * This tree used the old 5-argument KSU signature
++ *   ksu_handle_execve_sucompat(int *fd, const char __user **filename_user,
++ *                              void *argv, void *envp, int *flags)
++ * but KernelSU-Next v3.4.2 implements a 3-argument form
++ *   ksu_handle_execve_sucompat(const char __user **filename_user,
++ *                              int orig_nr, struct pt_regs *regs)
++ * (feature/sucompat.h). C linkage does not type-check, so the call linked
++ * happily while shifting every argument: the callee received
++ * filename_user=(void *)-100, orig_nr=(int)&filename, regs=NULL, then
++ * dereferenced regs in PT_REGS_PARM2() and panicked. execve is the first
++ * syscall PID 1 makes, so the kernel died before anything could log it.
++ *
++ * KSUN already intercepts execve through its syscall dispatcher
++ * (hook/syscall_hook_manager.c registers ksu_hook_execve) plus the sys_enter
++ * tracepoint, so this in-tree hook is redundant anyway.
++ */
++
+ SYSCALL_DEFINE3(execve,
+ 		const char __user *, filename,
+ 		const char __user *const __user *, argv,

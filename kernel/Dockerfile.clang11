@@ -1,0 +1,19 @@
+# 与设备同代的 Clang 11 构建环境(arm64 原生)
+# 设备内核版本串: Android (6877366 based on r383902b1) clang version 11.0.2
+# Ubuntu focal 提供 clang-11 (11.0.0),LTO/CFI 代码生成能力一致;
+# 若 CRC 门禁发现版本敏感差异,再用 Android clang-r383902b (x86_64,Rosetta) 对照。
+FROM mzk-kbuild
+
+ARG http_proxy
+ARG https_proxy
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        clang-11 lld-11 llvm-11 libclang-common-11-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+# 内核 LTO 构建硬编码调用无版本后缀的工具名(llvm-nm/llvm-ar/llvm-strip/ld.lld...)
+RUN for t in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump \
+             llvm-strip llvm-as llvm-dis llvm-link opt llc; do \
+        if [ -x /usr/bin/$t-11 ]; then ln -sf /usr/bin/$t-11 /usr/local/bin/$t; fi; \
+    done; \
+    ls -l /usr/local/bin/ | head -20

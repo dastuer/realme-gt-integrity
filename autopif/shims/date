@@ -1,0 +1,26 @@
+#!/bin/bash
+# busybox date -> GNU date adapter (for autopif4.sh on macOS)
+GN=/opt/homebrew/opt/coreutils/libexec/gnubin/date
+has_d=0
+for a in "$@"; do [ "$a" = "-d" ] && has_d=1; done
+# no -d: plain format output (e.g. date '+%s'), GNU handles it directly
+if [ $has_d = 0 ]; then exec $GN "$@"; fi
+# parse: -D <infmt> -d <value> [+<outfmt>]
+infmt=""
+dval=""
+outfmt=""
+scan=0
+for a in "$@"; do
+  case "$a" in
+    -D) scan=1 ;;
+    -d) scan=2 ;;
+    +*) outfmt="$a"; scan=0 ;;
+    *)  if [ $scan = 1 ]; then infmt="$a"; scan=0
+        elif [ $scan = 2 ]; then dval="$a"; scan=0
+        fi ;;
+  esac
+done
+if [ "$infmt" = "%s" ] && [[ "$dval" =~ ^[0-9]+$ ]]; then
+  dval="@$dval"
+fi
+exec $GN -d "$dval" "$outfmt"
