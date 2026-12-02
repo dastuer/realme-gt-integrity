@@ -1,0 +1,11 @@
+# 本地大文件/构建产物，不提交
+boot-docker-test.img
+Image.docker-tested
+Image.kernel29.backup
+Module.symvers.kernel29.backup
+downloads/
+rootfs/*.tar
+rootfs/*.tar.gz
+rootfs/stage/
+*.log
+e2fsck*.log

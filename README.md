@@ -9,6 +9,8 @@
 >
 > 本仓库只包含**文档、脚本、补丁和配置**。不含 keybox（含私钥）、boot 镜像、
 > 内核源码树（体积超限）。按文档可自行复现构建。
+>
+> **2026-12-03 新增**：[`docker-chroot-research/`](docker-chroot-research/) —— Ubuntu 24.04.5 + Docker 24.0.9 + SSH，KSU service.d 开机自启，已真实重启验证。
 
 ---
 
@@ -57,6 +59,10 @@ Google 无法识别版本 → `appRecognitionVerdict` 为 `UNRECOGNIZED_VERSION`
 ├── notes/
 │   ├── evidence-log.md             ← 2026-11-29 TrickyStore 调试证据链（历史存档）
 │   └── build-log-AndroidT-archived.md     ← AndroidT 5.4.147 首次尝试存档
+├── docker-chroot-research/         ← ★ Ubuntu chroot + Docker + SSH 实施记录（2026-12-03）
+│   ├── README.md                   ← 总览/快速上手/四个核心问题
+│   ├── 最终报告.md                 ← 完整实施报告
+│   └── scripts/device/             ← pivot_root / 自启 / 扩容 / SSH 脚本
 ├── kernel/                         ← 内核工作区（文档/脚本/补丁）
 │   ├── README-u.md                 ← ★ 内核构建说明（工具链/CFI/bootloop 根因）
 │   ├── notes-u.md                  ← ★ 内核调试全过程（最重要，70KB）
@@ -229,3 +235,40 @@ adb shell su -c 'dumpsys dnsresolver | grep -A5 "NetId"'
 - **X (Twitter) 登录**：DEVICE 通过后未重新实测，X 是否接受 DEVICE 判定社区说法不一
 - **SUSFS 检测**：内核级隐藏已启用，未做针对性检测验证
 - **Shamiko**：KSU 下不适用，已由 SUSFS + NeoZygisk 替代
+
+## 十、Ubuntu chroot + Docker + SSH（2026-12-03）
+
+详见 [`docker-chroot-research/README.md`](docker-chroot-research/README.md) 与
+[`docker-chroot-research/最终报告.md`](docker-chroot-research/最终报告.md)。
+
+| 项目 | 结果 |
+|---|---|
+| Ubuntu | 24.04.5 LTS arm64，ext4 镜像 `/data/local/tmp/ubuntu.img`（20G 稀疏，实际约 729 MB）|
+| Docker | 24.0.9，vfs，cgroup v2 + cgroupfs；hello-world、PID/net/bind/cgroup 验证通过 |
+| SSH | OpenSSH 9.6p1，端口 22，root 仅公钥登录；本机连接成功 |
+| 自启 | KSU `service.d` → `95-docker-autostart.sh` → `20-docker-pivot.sh` → Docker + `40-ssh-start.sh`；真实重启验证通过 |
+
+三个关键结论：
+
+1. **应用卡启动界面 = 测试脚本挂载 cgroup v1 控制器**：cgroup v1 控制器绑定是全局的，
+   会把 ColorOS 的 `devices`/`pids` 从 cgroup2 拉走，Zygote `createProcessGroup()` EACCES → SIGABRT。
+   宿主机禁止挂 cgroup v1，Docker 走 cgroup v2。
+2. **dockerd/runc 卡点 = SUSFS 隐藏 mnt_id ≥ 100000 的挂载**：用
+   `unshare -m` + `pivot_root` + 全新 proc + data-root 放 `/data`（mnt_id 可见）解决。
+3. **`fastboot boot` 不应用 DTBO**：临时引导会缺充电/Type-C DT 节点，导致充电/USB/adb 假故障；
+   验证 Android 行为必须 `fastboot flash boot_b` + 正常重启。
+
+```bash
+# 进入 Ubuntu
+adb shell
+su -c 'chroot /data/local/tmp/ubuntu-mnt /usr/bin/env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root /bin/bash'
+
+# 手动启动 Docker + SSH（开机自启会自动执行）
+su -c 'sh /data/local/tmp/ubuntu/20-docker-pivot.sh'
+
+# 扩容 rootfs
+su -c 'sh /data/local/tmp/ubuntu/31-ubuntu-grow.sh 30G'
+
+# SSH
+ssh -p 22 -i ~/.ssh/id_rsa root@<手机IP>
+```
